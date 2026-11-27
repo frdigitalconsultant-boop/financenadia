@@ -1,14 +1,28 @@
 # Keuanganku
 
-Aplikasi keuangan pribadi (satu file `index.html`): ringkasan uang pegangan, kalender gajian dan jatuh tempo, tagihan dan pemasukan per bulan (bisa dicatat sebagian), catatan transaksi harian, hutang dan piutang, tabungan wajib (dana darurat), dan tabungan umroh.
+Aplikasi keuangan pribadi (satu file `index.html`) dengan database Google Sheets: ringkasan uang pegangan, kalender gajian dan jatuh tempo, tagihan dan pemasukan per bulan (bisa dicatat sebagian), catatan transaksi harian, hutang dan piutang, tabungan wajib (dana darurat), dan tabungan umroh.
 
-## Catatan
+## Cara pasang
 
-Penyimpanan data memakai database artifact Claude (`claude.use("db")`), jadi data hanya tersimpan saat halaman dibuka sebagai artifact di claude.ai. Kalau file ini dibuka langsung atau lewat GitHub Pages, tampilannya muncul tetapi data tidak bisa dimuat atau disimpan.
+1. **Apps Script.** Buka spreadsheet database → Extensions → Apps Script. Tempel isi [`apps-script/Code.gs`](apps-script/Code.gs), lalu Save.
+2. **Kode rahasia.** Project Settings → Script Properties → tambah `TOKEN` dengan nilai kode rahasia buatanmu sendiri.
+3. **Deploy.** Deploy → New deployment → Web app, *Execute as: Me*, *Who has access: Anyone*. Salin Web app URL (berakhiran `/exec`).
+4. **GitHub Pages.** Repo Settings → Pages → Source: *Deploy from a branch*, Branch: `main` / `(root)`.
+5. **Sambungkan.** Buka halaman GitHub Pages → tab **Atur** → isi URL Web App dan kode rahasia → Simpan & sambungkan.
 
-## Struktur data
+URL dan kode rahasia hanya disimpan di browser yang dipakai, jadi langkah 5 diulang sekali di tiap perangkat.
 
-- `app/pengaturan`: tagihan rutin, pemasukan rutin, target (jatah harian, tabungan wajib, dana darurat, umroh), saldo awal
-- `transaksi/<id>`: `jenis` (masuk, keluar, tabung, tarik, umroh), `kategori`, `nominal`, `tgl`, `catatan`
-- `hutang/<id>`: `nama`, `jenis` (hutang/piutang), `total`, `terbayar`, `catatan`
-- `bayar/<YYYY-MM>`: transaksi yang tercatat untuk tagihan (`t`), pemasukan (`p`), dan tabungan wajib (`s`) bulan itu
+## Struktur data (tab di Google Sheets)
+
+| Tab | Kolom |
+|---|---|
+| `db_pengaturan` | `id`, `nilai`: anggaranHidup, umrohTarget, danaDarurat, saldoAwal, tabunganWajib, tabunganTgl |
+| `db_tagihan` | `id`, `nama`, `nominal`, `tgl` (tanggal jatuh tempo), `catatan`, `sampai` (YYYY-MM, opsional) |
+| `db_pemasukan` | sama seperti `db_tagihan` |
+| `db_transaksi` | `id`, `tgl`, `jenis` (masuk, keluar, tabung, tarik, umroh), `kategori`, `nominal`, `catatan`, `dibuat` |
+| `db_hutang` | `id`, `nama`, `jenis` (hutang/piutang), `total`, `terbayar`, `catatan` |
+| `db_bayar` | `id` (id transaksi), `bulan`, `k` (t = tagihan, p = pemasukan, s = tabungan wajib), `item` |
+
+## Keamanan
+
+Web App diset *Anyone* supaya bisa dipanggil dari GitHub Pages, jadi semua permintaan dicek dengan kode rahasia (`TOKEN`). Jangan bagikan kode rahasia itu, dan ganti nilainya di Script Properties kalau pernah bocor.

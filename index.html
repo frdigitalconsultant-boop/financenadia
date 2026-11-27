@@ -121,7 +121,25 @@ let cur={y:now.getFullYear(),m:now.getMonth()};
 const mk=()=>cur.y+'-'+pad(cur.m+1);
 const dim=()=>new Date(cur.y,cur.m+1,0).getDate();
 const S={set:null,trx:[],hut:[],bayar:{},ready:false,jenis:'keluar'};
-let db=null,unsubBayar=null;
+const LS={get(k){try{return localStorage.getItem(k)||''}catch(e){return ''}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const API={url:LS.get('kk_url'),token:LS.get('kk_token')};
+const ready=()=>!!(API.url&&API.token);
+S.bayarRows=[];let queue=Promise.resolve(),pending=0;
+async function call(body){const r=await fetch(API.url,{method:'POST',body:JSON.stringify({...body,token:API.token}),redirect:'follow'});const j=await r.json();if(!j.ok)throw new Error(j.error||'gagal');return j}
+function send(ops){pending++;const p=queue.then(()=>call({action:'batch',ops}));queue=p.catch(()=>{});
+  p.then(j=>{pending--;if(!pending)ingest(j.data)},err=>{pending--;toast(String(err.message)==='token'?'Kode rahasia salah, cek tab Atur':'Gagal menyimpan ke Google Sheets');if(!pending)load(true)});return p}
+const N=x=>Number(x)||0,T=x=>x==null?'':String(x);
+function deriveBayar(){const b={};for(const r of S.bayarRows)if(r.bulan===mk()){b[r.k]=b[r.k]||{};(b[r.k][r.item]=b[r.k][r.item]||[]).push(r.id)}S.bayar=b}
+function ingest(d){if(!d)return;const P={};(d.pengaturan||[]).forEach(r=>P[T(r.id)]=r.nilai);
+  const fx=r=>({id:T(r.id),nama:T(r.nama),nominal:N(r.nominal),tgl:N(r.tgl)||1,catatan:T(r.catatan),sampai:T(r.sampai)});
+  S.set={tagihan:(d.tagihan||[]).map(fx),pemasukan:(d.pemasukan||[]).map(fx),anggaranHidup:N(P.anggaranHidup),umrohTarget:N(P.umrohTarget),danaDarurat:N(P.danaDarurat),saldoAwal:N(P.saldoAwal),tabunganWajib:N(P.tabunganWajib),tabunganTgl:N(P.tabunganTgl)||1};
+  S.trx=(d.transaksi||[]).map(r=>({id:T(r.id),tgl:T(r.tgl).slice(0,10),jenis:T(r.jenis),kategori:T(r.kategori),nominal:N(r.nominal),catatan:T(r.catatan),dibuat:T(r.dibuat)}));
+  S.hut=(d.hutang||[]).map(r=>({id:T(r.id),nama:T(r.nama),jenis:T(r.jenis),total:N(r.total),terbayar:N(r.terbayar),catatan:T(r.catatan)}));
+  S.bayarRows=(d.bayar||[]).map(r=>({id:T(r.id),bulan:T(r.bulan).slice(0,7),k:T(r.k),item:T(r.item)}));
+  deriveBayar();const a=document.activeElement;if(a&&a.closest&&a.closest('#view')&&/INPUT|SELECT/.test(a.tagName))renderHero();else render()}
+async function load(quiet){if(!ready()){status('Belum terhubung ke Google Sheets. Buka tab Atur untuk mengisi URL dan kode rahasia.');return}
+  if(!quiet)status('Memuat data dari Google Sheets…');
+  try{const j=await call({action:'all'});status('');ingest(j.data)}catch(e){status(String(e.message)==='token'?'Kode rahasia salah. Cek lagi di tab Atur.':'Tidak bisa terhubung ke Google Sheets. Cek URL di tab Atur, lalu coba lagi.')}}
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1800)};
 const status=t=>{const e=$('#status');e.textContent=t||'';e.style.display=t?'block':'none'};
 
@@ -217,7 +235,11 @@ function vUmroh(){
 
 function vAtur(){
   const s=set(),ed=(a,k)=>a.map((x,i)=>`<div class="ed"><input value="${esc(x.nama)}" data-e="${k}.${i}.nama" aria-label="Nama"><input inputmode="numeric" value="${esc(x.nominal.toLocaleString('id-ID'))}" data-e="${k}.${i}.nominal" aria-label="Nominal"><input inputmode="numeric" value="${esc(x.tgl)}" data-e="${k}.${i}.tgl" aria-label="Tanggal"><button class="ic" type="button" data-rm="${k}.${i}" aria-label="Hapus">✕</button></div>`).join('');
-  return `<h2>Tagihan rutin</h2><p class="mut">Nama · nominal · tanggal jatuh tempo</p>${ed(s.tagihan,'tagihan')}<button type="button" data-add="tagihan">+ Tambah tagihan</button>
+  return `<h2>Koneksi Google Sheets</h2><div class="grid"><div class="full"><label for="curl">URL Web App (Apps Script)</label><input id="curl" value="${esc(API.url)}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></div>
+  <div class="full"><label for="ctok">Kode rahasia</label><input id="ctok" type="password" value="${esc(API.token)}" autocomplete="off"></div>
+  <div class="full"><button class="pri" id="bconn" style="width:100%">Simpan &amp; sambungkan</button></div></div>
+  <p class="mut">URL dan kode rahasia hanya disimpan di browser ini.</p>
+  <h2>Tagihan rutin</h2><p class="mut">Nama · nominal · tanggal jatuh tempo</p>${ed(s.tagihan,'tagihan')}<button type="button" data-add="tagihan">+ Tambah tagihan</button>
   <h2>Pemasukan rutin</h2><p class="mut">Nama · nominal · tanggal masuk</p>${ed(s.pemasukan,'pemasukan')}<button type="button" data-add="pemasukan">+ Tambah pemasukan</button>
   <h2>Target</h2><div class="grid"><div><label for="a1">Jatah makan & harian / bulan</label><input id="a1" inputmode="numeric" value="${esc((s.anggaranHidup||0).toLocaleString('id-ID'))}"></div>
   <div><label for="a2">Target umroh</label><input id="a2" inputmode="numeric" value="${esc((s.umrohTarget||0).toLocaleString('id-ID'))}"></div>
@@ -241,70 +263,63 @@ function render(){
 }
 
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-async function addTrx(t){if(!db)return null;const ref=db.collection('transaksi').doc();await ref.set({...t,dibuat:new Date().toISOString()});return ref.id}
-async function delTrx(id){if(db)await db.doc('transaksi/'+id).delete()}
+function addTrx(t){const row={id:uid(),...t,dibuat:new Date().toISOString()};S.trx=[...S.trx,row];send([{op:'upsert',sheet:'transaksi',rows:[row]}]);render();return row.id}
+function delTrx(id){S.trx=S.trx.filter(x=>x.id!==id);S.bayarRows=S.bayarRows.filter(r=>r.id!==id);deriveBayar();send([{op:'remove',sheet:'transaksi',ids:[id]},{op:'remove',sheet:'bayar',ids:[id]}]);render()}
+function addBayar(tid,k,item){const r={id:tid,bulan:mk(),k,item};S.bayarRows=[...S.bayarRows,r];deriveBayar();send([{op:'upsert',sheet:'bayar',rows:[r]}]);render()}
 const dayStr=d=>mk()+'-'+pad(Math.min(d||1,dim()));
 
 document.addEventListener('click',async e=>{
   const t=e.target.closest('button');if(!t)return;
   try{
-  if(t.id==='prev'||t.id==='nextm'){cur.m+=t.id==='prev'?-1:1;if(cur.m<0){cur.m=11;cur.y--}if(cur.m>11){cur.m=0;cur.y++}S.open=null;subBayar();render();return}
+  if(t.id==='prev'||t.id==='nextm'){cur.m+=t.id==='prev'?-1:1;if(cur.m<0){cur.m=11;cur.y--}if(cur.m>11){cur.m=0;cur.y++}S.open=null;deriveBayar();render();return}
   if(t.dataset.j){S.jenis=t.dataset.j;render();return}
-  if(!db){toast('Data belum tersambung');return}
+  if(t.id==='bconn'){API.url=$('#curl').value.trim();API.token=$('#ctok').value.trim();LS.set('kk_url',API.url);LS.set('kk_token',API.token);await load();if(S.set)toast('Tersambung ke Google Sheets');return}
+  if(!ready()){toast('Hubungkan Google Sheets dulu di tab Atur');return}
   if(t.dataset.cancel){S.open=null;render();return}
   if(t.dataset.k){
     const k=t.dataset.k,id=t.dataset.id,x=itemOf(k,id);if(!x)return;
-    if(ids(S.bayar,k,id).length&&sisaOf(S.bayar,k,x)===0){t.disabled=true;const b=JSON.parse(JSON.stringify(S.bayar||{}));for(const i of ids(b,k,id))await delTrx(i);delete b[k][id];S.bayar=b;render();await db.doc('bayar/'+mk()).set(b);toast('Dibatalkan');return}
+    if(ids(S.bayar,k,id).length&&sisaOf(S.bayar,k,x)===0){for(const i of ids(S.bayar,k,id))delTrx(i);toast('Dibatalkan');return}
     S.open=k+':'+id;render();const inp=document.getElementById('amt-'+k+'-'+id);if(inp){inp.focus();inp.select()}return}
   if(t.dataset.save||t.dataset.undo){
-    const [k,id]=(t.dataset.save||t.dataset.undo).split(':'),x=itemOf(k,id);if(!x)return;
-    const b=JSON.parse(JSON.stringify(S.bayar||{}));b[k]=b[k]||{};const arr=ids(b,k,id);
-    if(t.dataset.undo){t.disabled=true;for(const i of arr)await delTrx(i);delete b[k][id];toast('Catatan dihapus')}
-    else{const n=num(document.getElementById('amt-'+k+'-'+id).value);if(!n){toast('Isi nominalnya');return}t.disabled=true;
-      const tid=await addTrx({jenis:k==='t'?'keluar':k==='p'?'masuk':'tabung',kategori:k==='t'?'Tagihan':k==='p'?'Gaji':'Tabungan wajib',catatan:x.nama,nominal:n,tgl:dayStr(x.tgl)});
-      b[k][id]=[...arr,tid];toast(paidAmt(S.bayar,k,id)+n>=x.nominal?'Tercatat penuh':'Tercatat sebagian, sisanya masih kurang')}
-    S.open=null;S.bayar=b;render();await db.doc('bayar/'+mk()).set(b);return}
-  if(t.dataset.del){if(t.dataset.sure){await delTrx(t.dataset.del);toast('Dihapus')}else{t.dataset.sure=1;t.textContent='Hapus?';t.style.width='auto';setTimeout(()=>{if(t.isConnected){delete t.dataset.sure;t.textContent='✕';t.style.width=''}},3000)}return}
+    const [k,id]=(t.dataset.save||t.dataset.undo).split(':'),x=itemOf(k,id);if(!x)return;const arr=ids(S.bayar,k,id);
+    if(t.dataset.undo){for(const i of arr)delTrx(i);toast('Catatan dihapus')}
+    else{const n=num(document.getElementById('amt-'+k+'-'+id).value);if(!n){toast('Isi nominalnya');return}const before=paidAmt(S.bayar,k,id);
+      const tid=addTrx({jenis:k==='t'?'keluar':k==='p'?'masuk':'tabung',kategori:k==='t'?'Tagihan':k==='p'?'Gaji':'Tabungan wajib',catatan:x.nama,nominal:n,tgl:dayStr(x.tgl)});
+      addBayar(tid,k,id);toast(before+n>=x.nominal?'Tercatat penuh':'Tercatat sebagian, sisanya masih kurang')}
+    S.open=null;render();return}
+  if(t.dataset.del){if(t.dataset.sure){delTrx(t.dataset.del);toast('Dihapus')}else{t.dataset.sure=1;t.textContent='Hapus?';t.style.width='auto';setTimeout(()=>{if(t.isConnected){delete t.dataset.sure;t.textContent='✕';t.style.width=''}},3000)}return}
   if(t.dataset.hut){
     const h=S.hut.find(x=>x.id===t.dataset.hut);if(!h)return;const inp=document.querySelector(`[data-amt="${CSS.escape(h.id)}"]`);
     const sisa=h.total-(h.terbayar||0);let n=num(inp.value)||sisa;n=Math.min(n,sisa);t.disabled=true;
-    await addTrx({jenis:h.jenis==='piutang'?'masuk':'keluar',kategori:h.jenis==='piutang'?'Piutang':'Hutang',catatan:h.nama,nominal:n,tgl:new Date().toISOString().slice(0,10)});
-    await db.doc('hutang/'+h.id).update({terbayar:(h.terbayar||0)+n});toast(n>=sisa?h.nama+' lunas':'Tercatat');return}
+    addTrx({jenis:h.jenis==='piutang'?'masuk':'keluar',kategori:h.jenis==='piutang'?'Piutang':'Hutang',catatan:h.nama,nominal:n,tgl:new Date().toISOString().slice(0,10)});
+    const nh={...h,terbayar:(h.terbayar||0)+n};S.hut=S.hut.map(y=>y.id===h.id?nh:y);send([{op:'upsert',sheet:'hutang',rows:[nh]}]);render();toast(n>=sisa?h.nama+' lunas':'Tercatat');return}
   if(t.id==='btabung'||t.id==='btarik'){const n=num($('#wnom').value);if(!n){toast('Isi nominalnya dulu');return}
     if(t.id==='btarik'&&n>wajibSum()){toast('Melebihi isi tabungan');return}
-    t.disabled=true;await addTrx({jenis:t.id==='btabung'?'tabung':'tarik',kategori:'Tabungan wajib',catatan:t.id==='btarik'?'Ambil untuk darurat':'',nominal:n,tgl:new Date().toISOString().slice(0,10)});toast(t.id==='btabung'?'Tabungan bertambah':'Diambil dari tabungan');return}
-  if(t.id==='bsetor'){const n=num($('#usetor').value);if(!n){toast('Isi nominal setoran');return}t.disabled=true;await addTrx({jenis:'umroh',kategori:'Tabungan umroh',catatan:'',nominal:n,tgl:new Date().toISOString().slice(0,10)});toast('Setoran dicatat');return}
+    addTrx({jenis:t.id==='btabung'?'tabung':'tarik',kategori:'Tabungan wajib',catatan:t.id==='btarik'?'Ambil untuk darurat':'',nominal:n,tgl:new Date().toISOString().slice(0,10)});toast(t.id==='btabung'?'Tabungan bertambah':'Diambil dari tabungan');return}
+  if(t.id==='bsetor'){const n=num($('#usetor').value);if(!n){toast('Isi nominal setoran');return}addTrx({jenis:'umroh',kategori:'Tabungan umroh',catatan:'',nominal:n,tgl:new Date().toISOString().slice(0,10)});toast('Setoran dicatat');return}
   if(t.dataset.add){draft[t.dataset.add].push({id:uid(),nama:'',nominal:0,tgl:1});render();return}
   if(t.dataset.rm){const [k,i]=t.dataset.rm.split('.');draft[k].splice(+i,1);render();return}
   if(t.id==='simpanatur'){
     draft.anggaranHidup=num($('#a1').value);draft.umrohTarget=num($('#a2').value);draft.danaDarurat=num($('#a3').value);draft.saldoAwal=num($('#a4').value);draft.tabunganWajib=num($('#a5').value);draft.tabunganTgl=Math.min(31,Math.max(1,num($('#a6').value)||1));
     for(const k of ['tagihan','pemasukan'])draft[k]=draft[k].filter(x=>x.nama.trim());
-    t.disabled=true;await db.doc('app/pengaturan').set(draft);draft=null;toast('Pengaturan disimpan');return}
-  }catch(err){t.disabled=false;toast(err&&err.code==='quota_exceeded'?'Penyimpanan penuh, hapus transaksi lama':'Gagal menyimpan, coba lagi')}
+    const P=['anggaranHidup','umrohTarget','danaDarurat','saldoAwal','tabunganWajib','tabunganTgl'].map(k=>({id:k,nilai:draft[k]||0}));
+    send([{op:'replace',sheet:'tagihan',rows:draft.tagihan},{op:'replace',sheet:'pemasukan',rows:draft.pemasukan},{op:'replace',sheet:'pengaturan',rows:P}]);
+    S.set=draft;draft=null;render();toast('Pengaturan disimpan');return}
+  }catch(err){t.disabled=false;toast('Gagal menyimpan, coba lagi')}
 });
 document.addEventListener('input',e=>{const k=e.target.dataset.e;if(!k||!draft)return;const [a,i,f]=k.split('.');draft[a][+i][f]=f==='nama'?e.target.value:num(e.target.value)});
 document.addEventListener('submit',async e=>{
   if(e.target.id!=='ftrx')return;e.preventDefault();const n=num($('#fn').value);if(!n){toast('Isi nominal');return}
-  if(!db){toast('Data belum tersambung');return}
+  if(!ready()){toast('Hubungkan Google Sheets dulu di tab Atur');return}
   const btn=e.target.querySelector('.pri');btn.disabled=true;
-  try{await addTrx({jenis:S.jenis,kategori:$('#fk').value,catatan:$('#fc').value.trim(),nominal:n,tgl:$('#ft').value||dayStr(now.getDate())});toast('Tersimpan')}catch(err){btn.disabled=false;toast('Gagal menyimpan')}
+  try{addTrx({jenis:S.jenis,kategori:$('#fk').value,catatan:$('#fc').value.trim(),nominal:n,tgl:$('#ft').value||dayStr(now.getDate())});toast('Tersimpan')}catch(err){btn.disabled=false;toast('Gagal menyimpan')}
 });
 window.addEventListener('hashchange',render);
 
-function subBayar(){if(!db)return;if(unsubBayar)unsubBayar();S.bayar={t:{},p:{}};unsubBayar=db.doc('bayar/'+mk()).onSnapshot(s=>{S.bayar=s.exists?s.data():{t:{},p:{}};render()},()=>{})}
-
 render();
-(async()=>{
-  const tm=setTimeout(()=>status('Data belum bisa dijangkau. Coba buka lagi sebentar.'),10000);
-  db=await window.claude?.use?.('db');
-  if(!db){clearTimeout(tm);status('Masuk ke akun Claude untuk melihat dan menyimpan datamu.');return}
-  const err=e=>{clearTimeout(tm);status(e&&e.code==='revoked'?'Akses ke data berhenti.':'Data tidak bisa dimuat.')};
-  let got=0;const done=()=>{if(++got===3){clearTimeout(tm);status(S.set?'':'Belum ada data. Isi tagihan dan pemasukan di tab Atur.')}};
-  db.doc('app/pengaturan').onSnapshot(s=>{S.set=s.exists?s.data():null;if(!s.metadata.fromCache)done();render()},err);
-  db.collection('transaksi').onSnapshot(s=>{S.trx=s.docs.map(d=>({id:d.id,...d.data()}));if(!s.metadata.fromCache)done();render()},err);
-  db.collection('hutang').onSnapshot(s=>{S.hut=s.docs.map(d=>({id:d.id,...d.data()}));if(!s.metadata.fromCache)done();render()},err);
-  subBayar();
-})();
+if(!ready())location.hash='#atur';
+load();
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ready()&&!pending)load(true)});
 }
 </script>
 </body>
